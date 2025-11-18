@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Virtual Forest Biodiversity Monitor</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Custom Styles -->
+    <style>
+        /* Use a nice font */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Style for the virtual forest */
+        #forest-container {
+            background-color: #2E8B57; /* SeaGreen, a nice forest color */
+            background-image: radial-gradient(rgba(0, 0, 0, 0.1) 1px, transparent 1px);
+            background-size: 15px 15px;
+            position: relative;
+            width: 100%;
+            height: 500px;
+            border-radius: 0.5rem;
+            border: 4px solid #22543d; /* Darker green border */
+            overflow: hidden;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+
+        /* Style for the species (emojis) */
+        .species {
+            position: absolute;
+            font-size: 1.75rem; /* 28px */
+            cursor: default;
+            user-select: none;
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            /* Add a slight shadow to lift them off the page */
+            text-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+
+        /* Highlight class for counted species */
+        .species.highlighted {
+            transform: scale(1.75);
+            outline: 3px solid yellow;
+            border-radius: 50%;
+            background-color: rgba(255, 255, 0, 0.3);
+            z-index: 10;
+        }
+
+        /* The SVG overlay for drawing transects */
+        #drawing-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            /* By default, let clicks pass through the SVG to the forest div */
+            pointer-events: none;
+        }
+
+        /* SVG line styles */
+        .transect-line {
+            stroke: yellow;
+            stroke-width: 3;
+            stroke-dasharray: 6, 4;
+        }
+
+        /* SVG belt styles */
+        .transect-belt {
+            fill: rgba(255, 255, 0, 0.25);
+            stroke: yellow;
+            stroke-width: 2;
+            stroke-dasharray: 6, 4;
+        }
+        
+        /* Active tab button style */
+        .tab-btn.active {
+            background-color: #1d4ed8; /* blue-700 */
+            color: white;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        
+        /* Ensure table cells have padding */
+        #results-table th, #results-table td {
+            padding: 0.75rem;
+            text-align: left;
+        }
+    </style>
+    <!-- Add Inter font */ -->
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
+</head>
+<body class="bg-gray-100 p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-gray-800">Virtual Forest Biodiversity Monitor</h1>
+            <p class="text-lg text-gray-600 mt-2">An interactive tool to learn transect sampling methods</p>
+        </header>
+
+        <!-- Main App Layout -->
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Left Column: Forest Simulation -->
+            <div class="lg:col-span-2 bg-white p-4 md:p-6 rounded-lg shadow-lg">
+                <!-- Forest Container -->
+                <div id="forest-container" class="cursor-default">
+                    <!-- SVG Overlay for drawing -->
+                    <svg id="drawing-svg"></svg>
+                    <!-- Species will be added here by JS -->
+                </div>
+                <!-- Forest Controls -->
+                <div class="mt-4 flex justify-between items-center">
+                    <p id="instruction-text" class="text-blue-700 font-semibold text-lg">
+                        Select a transect method to begin.
+                    </p>
+                    <button id="reset-btn" class="px-5 py-2 bg-red-600 text-white font-semibold rounded-lg shadow-md hover:bg-red-700 transition-colors duration-200">
+                        Reset Forest
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right Column: Info, Controls, and Results -->
+            <div class="lg:col-span-1 space-y-6">
+                <!-- Navigation Tabs -->
+                <nav class="grid grid-cols-3 gap-2 bg-gray-200 p-2 rounded-lg">
+                    <button id="btn-line" data-type="line" class="tab-btn w-full px-4 py-3 font-semibold text-gray-700 rounded-md hover:bg-blue-100 transition-colors">
+                        Line Transect
+                    </button>
+                    <button id="btn-belt" data-type="belt" class="tab-btn w-full px-4 py-3 font-semibold text-gray-700 rounded-md hover:bg-blue-100 transition-colors">
+                        Belt Transect
+                    </button>
+                    <button id="btn-w" data-type="w" class="tab-btn w-full px-4 py-3 font-semibold text-gray-700 rounded-md hover:bg-blue-100 transition-colors">
+                        W-Transect
+                    </button>
+                </nav>
+
+                <!-- Information Panels -->
+                <div id="info-panel-container" class="bg-white p-6 rounded-lg shadow-lg min-h-[300px]">
+                    
+                    <!-- Line Transect Info -->
+                    <div id="line-info" class="info-panel space-y-4" style="display: none;">
+                        <h2 class="text-2xl font-bold text-blue-800">Line Transect</h2>
+                        <p class="text-gray-700">A line transect is a method where an observer travels along a fixed line, recording any species that are *on* or *touched by* that line. It's great for covering long distances.</p>
+                        <div class="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                            <h4 class="font-semibold text-blue-900">Scientific Details</h4>
+                            <p class="text-sm text-blue-800"><b>Length:</b> This is the primary measurement (e.g., 100m, 1km). <br><b>Width:</b> The width is theoretically zero. You only record what directly touches the line.</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                                <h4 class="font-semibold text-green-700">Pros</h4>
+                                <ul class="list-disc list-inside text-gray-600">
+                                    <li>Quick to perform</li>
+                                    <li>Good for large, open areas</li>
+                                    <li>Covers more ground</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <h4 class="font-semibold text-red-700">Cons</h4>
+                                <ul class="list-disc list-inside text-gray-600">
+                                    <li>Can miss species not on the line</li>
+                                    <li>Less representative of density</li>
+                                    <li>Difficult in dense terrain</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="flex gap-4 pt-4 border-t">
+                            <button id="start-line" class="w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors">Start Transect</button>
+                            <button id="clear-line" class="w-full px-4 py-2 bg-gray-300 text-gray-800 font-semibold rounded-lg hover:bg-gray-400 transition-colors">Clear</button>
+                        </div>
+                    </div>
+
+                    <!-- Belt Transect Info -->
+                    <div id="belt-info" class="info-panel space-y-4" style="display: none;">
+                        <h2 class="text-2xl font-bold text-blue-800">Belt Transect</h2>
+                        <p class="text-gray-700">A belt transect is a method where a strip (or "belt") of a specific width is surveyed. All species *inside* this belt are identified and counted, giving a good measure of species density.</p>
+                        <div class="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                            <h4 class="font-semibold text-blue-900">Scientific Details</h4>
+                            <p class="text-sm text-blue-800"><b>Length:</b> The distance of the transect line (e.g., 50m). <br><b>Width:</b> A predefined, fixed width (e.g., 2m, 5m, 10m) measured from the center line. This creates an area (Length x Width) to sample. <br><i>(This simulation uses a fixed 80px width).</i></p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                                <h4 class="font-semibold text-green-700">Pros</h4>
+                                <ul class="list-disc list-inside text-gray-600">
+                                    <li>More detailed data (density)</li>
+                                    <li>Better for smaller organisms</li>
+                                    <li>More representative sample</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <h4 class="font-semibold text-red-700">Cons</h4>
+                                <ul class="list-disc list-inside text-gray-600">
+                                    <li>More time-consuming</li>
+                                    <li>Harder to define belt edges</li>
+                                    <li>Covers less total area</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="flex gap-4 pt-4 border-t">
+                            <button id="start-belt" class="w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors">Start Transect</button>
+                            <button id="clear-belt" class="w-full px-4 py-2 bg-gray-300 text-gray-800 font-semibold rounded-lg hover:bg-gray-400 transition-colors">Clear</button>
+                        </div>
+                    </div>
+
+                    <!-- W-Transect Info -->
+                    <div id="w-info" class="info-panel space-y-4" style="display: none;">
+                        <h2 class="text-2xl font-bold text-blue-800">W-Transect (Zigzag)</h2>
+                        <p class="text-gray-700">A W-transect (or zigzag) is a variation of the line transect. It uses a zigzag path to cover a sample area more evenly, especially useful in non-uniform habitats or defined square plots.</p>
+                        <div class="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                            <h4 class="font-semibold text-blue-900">Scientific Details</h4>
+                            <p class="text-sm text-blue-800"><b>Length:</b> The total length of all segments of the 'W' path. <br><b>Width:</b> Like a standard line transect, the width is theoretically zero, recording only what touches the line.</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                                <h4 class="font-semibold text-green-700">Pros</h4>
+                                <ul class="list-disc list-inside text-gray-600">
+                                    <li>Covers an area more evenly</li>
+                                    <li>Reduces directional bias</li>
+                                    <li>Good for defined plots</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <h4 class="font-semibold text-red-700">Cons</h4>
+                                <ul class="list-disc list-inside text-gray-600">
+                                    <li>More complex to set up</li>
+                                    <li>Can be time-consuming</li>
+                                    <li>Length of transect is longer</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="flex gap-4 pt-4 border-t">
+                            <button id="start-w" class="w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors">Start Transect</button>
+                            <button id="clear-w" class="w-full px-4 py-2 bg-gray-300 text-gray-800 font-semibold rounded-lg hover:bg-gray-400 transition-colors">Clear</button>
+                        </div>
+                    </div>
+
+                    <!-- Default Info Panel -->
+                    <div id="default-info" class="info-panel">
+                        <h2 class="text-2xl font-bold text-gray-800">Welcome!</h2>
+                        <p class="text-gray-600 mt-4">
+                            Select one of the transect methods above to learn about it.
+                        </p>
+                        <p class="text-gray-600 mt-2">
+                            You can then click "Start Transect" and interact with the virtual forest on the left to see how it works.
+                        </p>
+                    </div>
+
+                </div>
+
+                <!-- Results Panel -->
+                <div class="bg-white p-6 rounded-lg shadow-lg">
+                    <h3 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">Field Results</h3>
+                    <div class="overflow-x-auto">
+                        <table id="results-table" class="w-full">
+                            <thead class="bg-gray-100">
+                                <tr>
+                                    <th class="text-lg font-semibold text-gray-700">Species</th>
+                                    <th class="text-lg font-semibold text-gray-700">Count</th>
+                                </tr>
+                            </thead>
+                            <tbody id="results-body" class="divide-y divide-gray-200">
+                                <tr>
+                                    <td colspan="2" class="py-4 text-center text-gray-500">No transect performed yet.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- DOM Elements ---
+            const forestContainer = document.getElementById('forest-container');
+            const drawingSvg = document.getElementById('drawing-svg');
+            const resetBtn = document.getElementById('reset-btn');
+            const instructionText = document.getElementById('instruction-text');
+            const resultsBody = document.getElementById('results-body');
+            
+            const tabButtons = document.querySelectorAll('.tab-btn');
+            const infoPanels = document.querySelectorAll('.info-panel');
+
+            const startLineBtn = document.getElementById('start-line');
+            const clearLineBtn = document.getElementById('clear-line');
+            const startBeltBtn = document.getElementById('start-belt');
+            const clearBeltBtn = document.getElementById('clear-belt');
+            const startWBtn = document.getElementById('start-w');
+            const clearWBtn = document.getElementById('clear-w');
+
+            // --- State Variables ---
+            let currentMode = 'none'; // 'line', 'belt', 'w'
+            let isDrawing = false;
+            let clickCount = 0;
+            let points = [];
+            let allSpeciesElements = [];
+            const speciesList = ['🌳', '🌲', '🍄', '🦋', '🦌', '🌸', '🐿️', '🐇', '🐦', '🐞'];
+            const BELT_WIDTH = 80; // 80px wide belt
+
+            // --- Initialization ---
+            function populateForest() {
+                forestContainer.innerHTML = ''; // Clear old species
+                drawingSvg.innerHTML = ''; // Clear SVG
+                allSpeciesElements = [];
+                
+                for (let i = 0; i < 60; i++) {
+                    const species = document.createElement('span');
+                    species.classList.add('species');
+                    species.textContent = speciesList[Math.floor(Math.random() * speciesList.length)];
+                    
+                    // Position randomly, keeping away from edges
+                    species.style.left = `${Math.random() * 95 + 2}%`;
+                    species.style.top = `${Math.random() * 95 + 2}%`;
+                    
+                    forestContainer.appendChild(species);
+                    allSpeciesElements.push(species);
+                }
+                
+                // Re-append SVG so it's on top
+                forestContainer.appendChild(drawingSvg);
+            }
+
+            // --- Event Listeners ---
+            
+            // Tab Navigation
+            tabButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    // Update tab visuals
+                    tabButtons.forEach(btn => btn.classList.remove('active'));
+                    button.classList.add('active');
+                    
+                    // Show correct info panel
+                    const type = button.dataset.type;
+                    infoPanels.forEach(panel => panel.style.display = 'none');
+                    document.getElementById(`${type}-info`).style.display = 'block';
+                    
+                    // Update state
+                    clearTransect();
+                    currentMode = type;
+                    instructionText.textContent = `Selected ${type} transect. Click "Start".`;
+                });
+            });
+
+            // Forest Controls
+            resetBtn.addEventListener('click', () => {
+                populateForest();
+                clearTransect();
+                instructionText.textContent = 'Forest has been reset. Select a method.';
+                currentMode = 'none';
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                infoPanels.forEach(panel => panel.style.display = 'none');
+                document.getElementById('default-info').style.display = 'block';
+            });
+
+            // Start Buttons
+            startLineBtn.addEventListener('click', startDrawing);
+            startBeltBtn.addEventListener('click', startDrawing);
+            startWBtn.addEventListener('click', startDrawing);
+            
+            // Clear Buttons
+            clearLineBtn.addEventListener('click', clearTransect);
+            clearBeltBtn.addEventListener('click', clearTransect);
+            clearWBtn.addEventListener('click', clearTransect);
+
+            // Forest Click Handler
+            forestContainer.addEventListener('click', handleForestClick);
+
+            // --- Core Functions ---
+
+            function startDrawing() {
+                clearTransect();
+                isDrawing = true;
+                forestContainer.style.cursor = 'crosshair';
+                
+                switch(currentMode) {
+                    case 'line':
+                        instructionText.textContent = 'Click 2 points to draw the line.';
+                        break;
+                    case 'belt':
+                        instructionText.textContent = 'Click 2 points for the belt\'s center line.';
+                        break;
+                    case 'w':
+                        instructionText.textContent = 'Click 5 points to draw the zigzag path.';
+                        break;
+                }
+            }
+
+            function clearTransect() {
+                isDrawing = false;
+                clickCount = 0;
+                points = [];
+                drawingSvg.innerHTML = '';
+                forestContainer.style.cursor = 'default';
+                instructionText.textContent = `Select a method or click "Start".`;
+                
+                // Remove highlights
+                allSpeciesElements.forEach(sp => sp.classList.remove('highlighted'));
+                
+                // Clear results table
+                resultsBody.innerHTML = '<tr><td colspan="2" class="py-4 text-center text-gray-500">No transect performed yet.</td></tr>';
+            }
+
+            function handleForestClick(e) {
+                if (!isDrawing) return;
+
+                // Get click coordinates relative to the forest container
+                const rect = forestContainer.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                points.push({ x, y });
+                clickCount++;
+
+                // Draw visual feedback (a small circle at click)
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('cx', x);
+                circle.setAttribute('cy', y);
+                circle.setAttribute('r', '4');
+                circle.setAttribute('fill', 'yellow');
+                drawingSvg.appendChild(circle);
+
+                // --- Handle different transect types ---
+                
+                if (currentMode === 'line' && clickCount === 2) {
+                    isDrawing = false;
+                    forestContainer.style.cursor = 'default';
+                    instructionText.textContent = 'Line transect complete. Check results.';
+                    
+                    drawLine(points[0], points[1]);
+                    checkLineCollisions(points[0], points[1]);
+                } 
+                else if (currentMode === 'belt' && clickCount === 2) {
+                    isDrawing = false;
+                    forestContainer.style.cursor = 'default';
+                    instructionText.textContent = 'Belt transect complete. Check results.';
+                    
+                    drawBelt(points[0], points[1]);
+                    checkBeltCollisions(points[0], points[1]);
+                }
+                else if (currentMode === 'w') {
+                    if (clickCount < 5) {
+                        instructionText.textContent = `Click point ${clickCount + 1} of 5.`;
+                    } else {
+                        isDrawing = false;
+                        forestContainer.style.cursor = 'default';
+                        instructionText.textContent = 'W-transect complete. Check results.';
+                        
+                        drawWTransect(points);
+                        checkWTransectCollisions(points);
+                    }
+                }
+            }
+
+            // --- Drawing Functions ---
+
+            function drawLine(p1, p2) {
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', p1.x);
+                line.setAttribute('y1', p1.y);
+                line.setAttribute('x2', p2.x);
+                line.setAttribute('y2', p2.y);
+                line.classList.add('transect-line');
+                drawingSvg.appendChild(line);
+            }
+
+            function drawBelt(p1, p2) {
+                const { c1, c2, c3, c4 } = getBeltCorners(p1, p2);
+
+                const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                polygon.setAttribute('points', `${c1.x},${c1.y} ${c2.x},${c2.y} ${c3.x},${c3.y} ${c4.x},${c4.y}`);
+                polygon.classList.add('transect-belt');
+                drawingSvg.appendChild(polygon);
+            }
+
+            function drawWTransect(points) {
+                const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                const pointsStr = points.map(p => `${p.x},${p.y}`).join(' ');
+                polyline.setAttribute('points', pointsStr);
+                polyline.classList.add('transect-line');
+                polyline.style.fill = 'none';
+                drawingSvg.appendChild(polyline);
+            }
+
+            // --- Collision & Geometry Functions ---
+            
+            function getSpeciesCenter(sp) {
+                // getBoundingClientRect is relative to viewport, we need it relative to forest
+                const spRect = sp.getBoundingClientRect();
+                const forestRect = forestContainer.getBoundingClientRect();
+                return {
+                    x: (spRect.left - forestRect.left) + spRect.width / 2,
+                    y: (spRect.top - forestRect.top) + spRect.height / 2,
+                    radius: (spRect.width / 2) * 0.8 // 80% of radius for a more generous hit
+                };
+            }
+
+            // Distance from a point (p) to a line segment (v, w)
+            function distToLineSegment(p, v, w) {
+                const l2 = (v.x - w.x)**2 + (v.y - w.y)**2;
+                if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+                let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+                t = Math.max(0, Math.min(1, t));
+                const projection = { x: v.x + t * (w.x - v.x), y: v.y + t * (w.y - v.y) };
+                return Math.hypot(p.x - projection.x, p.y - projection.y);
+            }
+
+            function getBeltCorners(p1, p2) {
+                const halfWidth = BELT_WIDTH / 2;
+                const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+                const perpAngle = angle + Math.PI / 2; // Perpendicular angle
+                
+                // Calculate offsets
+                const dx = halfWidth * Math.cos(perpAngle);
+                const dy = halfWidth * Math.sin(perpAngle);
+
+                // Define the 4 corners
+                const c1 = { x: p1.x + dx, y: p1.y + dy };
+                const c2 = { x: p1.x - dx, y: p1.y - dy };
+                const c3 = { x: p2.x - dx, y: p2.y - dy };
+                const c4 = { x: p2.x + dx, y: p2.y + dy };
+                
+                return { c1, c2, c3, c4 };
+            }
+
+            // Check if a point is inside a polygon (used for belt)
+            function isPointInPolygon(point, polygon) {
+                const { c1, c2, c3, c4 } = polygon;
+                const vs = [c1, c2, c3, c4];
+                let inside = false;
+                for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+                    const xi = vs[i].x, yi = vs[i].y;
+                    const xj = vs[j].x, yj = vs[j].y;
+                    
+                    const intersect = ((yi > point.y) !== (yj > point.y))
+                        && (point.x < (xj - xi) * (point.y - yi) / (yj - yi) + xi);
+                    if (intersect) inside = !inside;
+                }
+                return inside;
+            }
+
+            // --- Main Analysis Functions ---
+
+            function checkLineCollisions(p1, p2) {
+                const counts = {};
+                allSpeciesElements.forEach(sp => {
+                    const center = getSpeciesCenter(sp);
+                    const dist = distToLineSegment(center, p1, p2);
+                    
+                    if (dist < center.radius) {
+                        sp.classList.add('highlighted');
+                        const emoji = sp.textContent;
+                        counts[emoji] = (counts[emoji] || 0) + 1;
+                    }
+                });
+                updateResultsTable(counts);
+            }
+
+            function checkBeltCollisions(p1, p2) {
+                const counts = {};
+                const corners = getBeltCorners(p1, p2);
+                
+                allSpeciesElements.forEach(sp => {
+                    const center = getSpeciesCenter(sp);
+                    
+                    if (isPointInPolygon(center, corners)) {
+                        sp.classList.add('highlighted');
+                        const emoji = sp.textContent;
+                        counts[emoji] = (counts[emoji] || 0) + 1;
+                    }
+                });
+                updateResultsTable(counts);
+            }
+
+            function checkWTransectCollisions(points) {
+                const counts = {};
+                const countedSpecies = new Set(); // To avoid double-counting
+
+                for (let i = 0; i < points.length - 1; i++) {
+                    const p1 = points[i];
+                    const p2 = points[i+1];
+                    
+                    allSpeciesElements.forEach(sp => {
+                        // If already counted in this transect, skip
+                        if (countedSpecies.has(sp)) return; 
+                        
+                        const center = getSpeciesCenter(sp);
+                        const dist = distToLineSegment(center, p1, p2);
+                        
+                        if (dist < center.radius) {
+                            sp.classList.add('highlighted');
+                            const emoji = sp.textContent;
+                            counts[emoji] = (counts[emoji] || 0) + 1;
+                            countedSpecies.add(sp); // Add to set
+                        }
+                    });
+                }
+                updateResultsTable(counts);
+            }
+
+            // --- Results ---
+            
+            function updateResultsTable(counts) {
+                resultsBody.innerHTML = ''; // Clear previous results
+                
+                if (Object.keys(counts).length === 0) {
+                    resultsBody.innerHTML = '<tr><td colspan="2" class="py-4 text-center text-gray-500">No species were found on this transect.</td></tr>';
+                    return;
+                }
+
+                // Sort by count descending
+                const sortedSpecies = Object.entries(counts).sort(([,a], [,b]) => b - a);
+
+                for (const [emoji, count] of sortedSpecies) {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    
+                    const cellEmoji = document.createElement('td');
+                    cellEmoji.textContent = emoji;
+                    cellEmoji.className = 'text-2xl';
+                    
+                    const cellCount = document.createElement('td');
+                    cellCount.textContent = count;
+                    cellCount.className = 'text-lg font-medium text-gray-800';
+                    
+                    row.appendChild(cellEmoji);
+                    row.appendChild(cellCount);
+                    resultsBody.appendChild(row);
+                }
+            }
+
+            // --- Initial App Load ---
+            populateForest();
+            document.getElementById('default-info').style.display = 'block';
+
+        });
+    </script>
+</body>
+</html>
